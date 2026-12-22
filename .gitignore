@@ -1,0 +1,36 @@
+# Frontend
+node_modules/
+.next/
+dist/
+build/
+out/
+coverage/
+
+# Backend
+target/
+*.class
+*.jar
+*.log
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Sensitive configuration
+application-local.properties
+application-local.yml
+
+# Private keys
+*.pem
+*.key
+*.p12
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Operating system
+.DS_Store
+Thumbs.db
