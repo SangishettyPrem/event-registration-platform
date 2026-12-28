@@ -11,8 +11,7 @@ import java.time.Instant;
 @Service
 @RequiredArgsConstructor
 public class RegistrationAuthorizationService {
-    public void validateRegistrationCancelEligibility(Event event) {
-        Instant now = Instant.now();
+    public void validateRegistrationCancelEligibility(Event event, Instant now) {
         if (event.isDeleted()) {
             ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
         }
@@ -46,6 +45,29 @@ public class RegistrationAuthorizationService {
 
         if (now.isAfter(event.getRegistrationEndAt())) {
             ExceptionUtils.conflict("Registration has already ended", "REGISTRATION_ALREADY_ENDED");
+        }
+    }
+
+    public void validateWaitlistEligibility(Event event) {
+        Instant now = Instant.now();
+        if (event.isDeleted()) {
+            ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
+        }
+
+        if (event.getRegisteredCount() < event.getMaxCapacity()) {
+            ExceptionUtils.conflict("Event has available spots. Please register directly instead of joining the waitlist.", "WAITLIST_NOT_NEEDED");
+        }
+
+        if (event.getStatus() != EventStatus.PUBLISHED) {
+            ExceptionUtils.conflict("Event is not accepting waitlist registrations", "WAITLIST_NOT_ALLOWED");
+        }
+
+        if (now.isBefore(event.getRegistrationStartAt())) {
+            ExceptionUtils.conflict("Waitlist registration has not started yet", "WAITLIST_REGISTRATION_NOT_STARTED");
+        }
+
+        if (now.isAfter(event.getRegistrationEndAt())) {
+            ExceptionUtils.conflict("Waitlist registration has already ended", "WAITLIST_REGISTRATION_ALREADY_ENDED");
         }
     }
 }

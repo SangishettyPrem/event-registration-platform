@@ -1,0 +1,8 @@
+ALTER TABLE payments
+    ADD COLUMN refund_id VARCHAR(128);
+
+ALTER TABLE payments
+    ADD COLUMN refund_status VARCHAR(32);
+
+ALTER TABLE payments
+      MODIFY COLUMN provider VARCHAR(32) NOT NULL DEFAULT 'RAZORPAY';

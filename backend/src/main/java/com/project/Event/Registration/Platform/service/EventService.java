@@ -2,18 +2,16 @@ package com.project.Event.Registration.Platform.service;
 
 import com.project.Event.Registration.Platform.dto.requestDto.CreateEventRequest;
 import com.project.Event.Registration.Platform.dto.requestDto.UpdateEventRequest;
-import com.project.Event.Registration.Platform.dto.responseDto.EventResponse;
-import com.project.Event.Registration.Platform.dto.responseDto.PageResponse;
-import com.project.Event.Registration.Platform.dto.responseDto.RegistrationResponse;
+import com.project.Event.Registration.Platform.dto.responseDto.*;
 import com.project.Event.Registration.Platform.exception.ExceptionUtils;
 import com.project.Event.Registration.Platform.mapper.EventMapper;
+import com.project.Event.Registration.Platform.mapper.OrganizerMapper;
 import com.project.Event.Registration.Platform.mapper.RegistrationMapper;
-import com.project.Event.Registration.Platform.model.Event;
-import com.project.Event.Registration.Platform.model.EventStatus;
-import com.project.Event.Registration.Platform.model.User;
-import com.project.Event.Registration.Platform.model.UserRole;
+import com.project.Event.Registration.Platform.model.*;
 import com.project.Event.Registration.Platform.repository.EventRepository;
+import com.project.Event.Registration.Platform.repository.PaymentRepository;
 import com.project.Event.Registration.Platform.repository.RegistrationRepository;
+import com.project.Event.Registration.Platform.repository.WaitlistRepository;
 import com.project.Event.Registration.Platform.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -34,6 +32,9 @@ public class EventService {
     private final SecurityUtils securityUtils;
     private final RegistrationRepository registrationRepository;
     private final RegistrationMapper registrationMapper;
+    private final OrganizerMapper organizerMapper;
+    private final WaitlistRepository waitlistRepository;
+    private final PaymentRepository paymentRepository;
 
     @Transactional
     public EventResponse createEvent(CreateEventRequest request) {
@@ -49,9 +50,7 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public PageResponse<EventResponse> getAllEvents(Pageable pageable) {
-        Page<EventResponse> events = eventRepository
-                .findAllEvents(pageable)
-                .map(eventMapper::toResponse);
+        Page<EventResponse> events = eventRepository.findAllEvents(pageable).map(eventMapper::toResponse);
 
         return PageResponse.from(events);
     }
@@ -65,10 +64,68 @@ public class EventService {
         }
 
         List<Event> events = eventRepository.findAllByOrganizer(currentUser);
-        return events
-                .stream()
-                .map(event -> new EventMapper().toResponse(event))
-                .toList();
+        return events.stream().map(event -> new EventMapper().toResponse(event)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<OrganizerRegistrationResponse> getRegistrationForEvent(Long eventId, Pageable pageable) {
+        User currentUser = securityUtils.getCurrentUser();
+        if (currentUser.getRole() != UserRole.ORGANIZER) {
+            ExceptionUtils.forbidden("Access denied. Only Organizers can access this resource.", "ACCESS_DENIED");
+        }
+        Event event = eventRepository.findByIdWithOrganizer(eventId).orElse(null);
+
+        if (event == null) {
+            ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
+        }
+
+        eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
+
+        Page<OrganizerRegistrationResponse> registrations = registrationRepository
+                .findAllByEventIdAndOrganizerId(eventId, currentUser.getId(), pageable)
+                .map(registration -> organizerMapper
+                        .toOrganizerRegistrationResponse(registration.getUser(), registration));
+
+        return PageResponse.from(registrations);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<OrganizerWaitlistResponse> getWaitlistForEvent(Long eventId, Pageable pageable) {
+        User currentUser = securityUtils.getCurrentUser();
+        if (currentUser.getRole() != UserRole.ORGANIZER) {
+            ExceptionUtils.forbidden("Access denied. Only Organizers can access this resource.", "ACCESS_DENIED");
+        }
+        Event event = eventRepository.findByIdWithOrganizer(eventId).orElse(null);
+        if (event == null) {
+            ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
+        }
+        eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
+
+        Page<OrganizerWaitlistResponse> waitlist = waitlistRepository
+                .findAllByEventIdAndOrganizerId(eventId, currentUser.getId(), pageable)
+                .map(waitlistEntry -> organizerMapper.toOrganizerWaitlistResponse(waitlistEntry.getUser(), waitlistEntry));
+
+        return PageResponse.from(waitlist);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<OrganizerPaymentsResponse> getPaymentsForEvent(Long eventId, Pageable pageable) {
+        User currentUser = securityUtils.getCurrentUser();
+        if (currentUser.getRole() != UserRole.ORGANIZER) {
+            ExceptionUtils.forbidden("Access denied. Only Organizers can access this resource.", "ACCESS_DENIED");
+        }
+
+        Event event = eventRepository.findByIdWithOrganizer(eventId).orElse(null);
+        if (event == null) {
+            ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
+        }
+        eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
+        Page<OrganizerPaymentsResponse> payments = paymentRepository
+                .findAllByOrganizerIdAndEventId(eventId, currentUser.getId(), pageable)
+                .map(payment -> organizerMapper
+                        .toOrganizerWaitlistResponseForPayment(payment.getRegistration().getUser(), payment));
+
+        return PageResponse.from(payments);
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +135,17 @@ public class EventService {
         Optional<User> currentUser = eventAuthorizationService.getOptionalAuthenticatedUser();
         eventAuthorizationService.validateReadVisibility(event, currentUser);
 
+        Registration registration = null;
+        Waitlist waitlist = null;
+        if (currentUser.isPresent()) {
+            User user = currentUser.get();
+            if (user.getRole().equals(UserRole.ATTENDEE)) {
+                registration = registrationRepository.findByEventIdAndUserId(eventId, user.getId()).filter(r -> r.getStatus() != RegistrationStatus.CANCELLED && r.getStatus() != RegistrationStatus.EXPIRED).orElse(null);
+                waitlist = waitlistRepository.findByEventIdAndUserId(eventId, user.getId()).filter(w -> w.getStatus() == WaitlistStatus.WAITING).orElse(null);
+
+                return eventMapper.toResponse(event, registration, waitlist);
+            }
+        }
         return eventMapper.toResponse(event);
     }
 
@@ -135,43 +203,6 @@ public class EventService {
     }
 
     @Transactional
-    public EventResponse publishEvent(Long eventId) {
-        User currentUser = securityUtils.getCurrentUser();
-        Event event = getEventByIdWithOrganizer(eventId);
-
-        eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
-
-        if (event.getStatus() != EventStatus.DRAFT) {
-            ExceptionUtils.conflict(
-                    "Only DRAFT events can be published. Current status: " + event.getStatus(),
-                    "INVALID_STATUS_TRANSITION"
-            );
-        }
-
-        Instant now = Instant.now();
-
-        if (!event.getStartAt().isAfter(now)) {
-            ExceptionUtils.badRequest(
-                    "Cannot publish an event whose start time is in the past",
-                    "EVENT_START_IN_PAST"
-            );
-        }
-
-        if (!event.getRegistrationEndAt().isAfter(now)) {
-            ExceptionUtils.badRequest(
-                    "Cannot publish an event whose registration deadline has already passed",
-                    "REGISTRATION_DEADLINE_PASSED"
-            );
-        }
-
-        event.setStatus(EventStatus.PUBLISHED);
-        event.setPublishedAt(now);
-
-        Event savedEvent = eventRepository.save(event);
-        return eventMapper.toResponse(savedEvent);
-    }
-
-    @Transactional
     public void deleteEvent(Long eventId) {
         User currentUser = securityUtils.getCurrentUser();
         Event event = getEventByIdWithOrganizer(eventId);
@@ -179,10 +210,7 @@ public class EventService {
         eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
 
         if (event.getStatus() != EventStatus.DRAFT) {
-            ExceptionUtils.conflict(
-                    "Only DRAFT events can be deleted. Cancel published or active events instead.",
-                    "ONLY_DRAFT_DELETABLE"
-            );
+            ExceptionUtils.conflict("Only DRAFT events can be deleted. Cancel published or active events instead.", "ONLY_DRAFT_DELETABLE");
         }
         event.setDeletedAt(Instant.now());
         event.setUpdatedAt(Instant.now());
@@ -197,13 +225,10 @@ public class EventService {
         eventAuthorizationService.verifyCanAccessEvent(event, currentUser);
 
         if (eventAuthorizationService.authenticateOrganizerAccess(event, currentUser)) {
-            ExceptionUtils.forbidden("Organizers can only view registrations for their own events",
-                    "ACCESS_DENIED");
+            ExceptionUtils.forbidden("Organizers can only view registrations for their own events", "ACCESS_DENIED");
         }
 
-        Page<RegistrationResponse> registrations = registrationRepository
-                .findAllByEventId(eventId, pageable)
-                .map(registrationMapper::toResponse);
+        Page<RegistrationResponse> registrations = registrationRepository.findAllByEventId(eventId, pageable).map(registrationMapper::toResponse);
 
         return PageResponse.from(registrations);
     }
@@ -224,19 +249,14 @@ public class EventService {
         Instant now = Instant.now();
 
         if (!endAt.isAfter(startAt)) {
-            ExceptionUtils.badRequest(
-                    "Event end time must be after event start time",
-                    "INVALID_EVENT_DURATION");
+            ExceptionUtils.badRequest("Event end time must be after event start time", "INVALID_EVENT_DURATION");
         }
         if (!regEndAt.isAfter(regStartAt)) {
-            ExceptionUtils.badRequest(
-                    "Registration end must be after registration start", "INVALID_REGISTRATION_DURATION");
+            ExceptionUtils.badRequest("Registration end must be after registration start", "INVALID_REGISTRATION_DURATION");
         }
 
         if (regEndAt.isAfter(endAt)) {
-            ExceptionUtils.badRequest(
-                    "Registration cannot close after the event ends",
-                    "INVALID_REGISTRATION_DEADLINE");
+            ExceptionUtils.badRequest("Registration cannot close after the event ends", "INVALID_REGISTRATION_DEADLINE");
         }
 
         if (regStartAt.isBefore(now)) {

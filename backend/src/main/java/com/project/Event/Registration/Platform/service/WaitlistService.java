@@ -37,7 +37,7 @@ public class WaitlistService {
         if (event == null) {
             ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
         }
-        registrationAuthorizationService.validateRegistrationEligibility(event);
+        registrationAuthorizationService.validateWaitlistEligibility(event);
 
         if (event.getRegisteredCount() < event.getMaxCapacity()) {
             ExceptionUtils.conflict("Event has available spots. Please register directly instead of joining the waitlist.", "WAITLIST_NOT_NEEDED");
@@ -81,7 +81,7 @@ public class WaitlistService {
             ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
         }
 
-        registrationAuthorizationService.validateRegistrationCancelEligibility(event);
+        registrationAuthorizationService.validateRegistrationCancelEligibility(event, Instant.now());
 
         Waitlist waitlist = waitlistRepository.findByEventIdAndUserId(eventId, currentUser.getId()).orElse(null);
         if (waitlist == null) {
@@ -91,7 +91,7 @@ public class WaitlistService {
             ExceptionUtils.conflict("Waitlist entry is already cancelled", "WAITLIST_ALREADY_CANCELLED");
         }
         if (waitlist.getStatus().equals(WaitlistStatus.PROMOTED)) {
-            ExceptionUtils.conflict("User has been promoted from the waitlist and should register for the event", "PROMOTED_FROM_WAITLIST");
+            ExceptionUtils.conflict("User is already promoted from the waitlist", "PROMOTED_FROM_WAITLIST");
         }
         waitlist.setStatus(WaitlistStatus.CANCELLED);
         waitlist.setCancelledAt(Instant.now());

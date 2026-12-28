@@ -46,6 +46,13 @@ public class Payment {
     @Enumerated(EnumType.STRING)
     private PaymentStatus status;
 
+    @Column(name = "refund_id", nullable = true, unique = true)
+    private String refundId;
+
+    @Column(name = "refund_status", nullable = true)
+    @Enumerated(EnumType.STRING)
+    private RefundStatus refundStatus;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -54,6 +61,18 @@ public class Payment {
 
     @Version
     private Long version;
+
+    public static Payment initiated(Registration registration, PaymentProvider provider, String providerOrderId, BigDecimal amount, String currency) {
+        Payment payment = new Payment();
+        payment.setRegistration(registration);
+        payment.setUser(registration.getUser());
+        payment.setProvider(provider);
+        payment.setProviderOrderId(providerOrderId);
+        payment.setAmount(amount);
+        payment.setCurrency(currency);
+        payment.setStatus(PaymentStatus.INITIATED);
+        return payment;
+    }
 
     @PrePersist
     public void onCreate() {

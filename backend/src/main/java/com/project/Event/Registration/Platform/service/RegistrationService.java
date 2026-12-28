@@ -5,8 +5,9 @@ import com.project.Event.Registration.Platform.dto.responseDto.RegistrationRespo
 import com.project.Event.Registration.Platform.exception.ExceptionUtils;
 import com.project.Event.Registration.Platform.mapper.RegistrationMapper;
 import com.project.Event.Registration.Platform.model.*;
-import com.project.Event.Registration.Platform.payment.PaymentService;
+import com.project.Event.Registration.Platform.payment.RazorpayPaymentGateway;
 import com.project.Event.Registration.Platform.repository.EventRepository;
+import com.project.Event.Registration.Platform.repository.PaymentRepository;
 import com.project.Event.Registration.Platform.repository.RegistrationRepository;
 import com.project.Event.Registration.Platform.repository.WaitlistRepository;
 import com.project.Event.Registration.Platform.security.SecurityUtils;
@@ -28,7 +29,8 @@ public class RegistrationService {
     private final WaitlistRepository waitlistRepository;
     private final RegistrationAuthorizationService registrationAuthorizationService;
     private final ReservationExpiryPolicy reservationExpiryPolicy;
-    private final PaymentService paymentService;
+    private final RazorpayPaymentGateway paymentGateway;
+    private final PaymentRepository paymentRepository;
 
     @Transactional
     public RegistrationResponse registerForEvent(Long eventId) {
@@ -44,7 +46,9 @@ public class RegistrationService {
 
         registrationAuthorizationService.validateRegistrationEligibility(event);
 
-        Registration registration = registrationRepository.findByEventIdAndUserIdForUpdate(eventId, currentUser.getId()).orElse(null);
+        Registration registration = registrationRepository
+                .findByEventIdAndUserIdForUpdate(eventId, currentUser.getId())
+                .orElse(null);
 
         if (registration != null) {
             if (registration.getStatus().equals(RegistrationStatus.CONFIRMED)) {
@@ -52,8 +56,8 @@ public class RegistrationService {
             } else if (registration.getStatus().equals(RegistrationStatus.PENDING_PAYMENT)) {
                 ExceptionUtils.conflict("User has a pending payment for this event", "PENDING_PAYMENT");
             } else if (registration.getStatus().equals(RegistrationStatus.CANCELLED) || registration.getStatus().equals(RegistrationStatus.EXPIRED)) {
-                saveRegistration(event, registration);
-                return registrationMapper.toResponse(registration);
+                Registration savedRegistration = saveRegistration(event, registration);
+                return registrationMapper.toResponse(savedRegistration);
             } else {
                 ExceptionUtils.conflict("Registration cannot be processed with the current status", "INVALID_REGISTRATION_STATUS");
             }
@@ -61,9 +65,9 @@ public class RegistrationService {
 
         Registration newRegistration = new Registration();
         newRegistration.setUser(currentUser);
-        saveRegistration(event, newRegistration);
+        Registration savedRegistration = saveRegistration(event, newRegistration);
 
-        return registrationMapper.toResponse(newRegistration);
+        return registrationMapper.toResponse(savedRegistration);
     }
 
     @Transactional
@@ -76,19 +80,27 @@ public class RegistrationService {
             ExceptionUtils.notFound("Event not found", "EVENT_NOT_FOUND");
         }
 
-        Registration registration = registrationRepository.findByEventIdAndUserId(event.getId(), currentUser.getId()).orElse(null);
+        if (currentUser.getRole() != UserRole.ATTENDEE) {
+            ExceptionUtils.forbidden("Only attendees can cancel registrations.", "CANCELLATION_FORBIDDEN");
+        }
+
+        Registration registration = registrationRepository
+                .findByEventIdAndUserId(event.getId(), currentUser.getId())
+                .orElse(null);
 
         if (registration == null) {
             ExceptionUtils.notFound("Registration not found", "REGISTRATION_NOT_FOUND");
         }
 
-        if (registration.getStatus() == RegistrationStatus.CANCELLED || registration.getStatus() == RegistrationStatus.EXPIRED) {
+        if (registration.getStatus() == RegistrationStatus.CANCELLED ||
+                registration.getStatus() == RegistrationStatus.EXPIRED) {
             ExceptionUtils.conflict("Registration is already cancelled", "REGISTRATION_ALREADY_CANCELLED");
         }
 
-        registrationAuthorizationService.validateRegistrationCancelEligibility(event);
+        registrationAuthorizationService.validateRegistrationCancelEligibility(event, now);
 
-        boolean wasConfirmedPaid = Registration.isPaidEvent(event.getTicketPrice()) && registration.getStatus() == RegistrationStatus.CONFIRMED;
+        boolean wasConfirmedPaid = Registration
+                .isPaidEvent(event.getTicketPrice()) && registration.getStatus() == RegistrationStatus.CONFIRMED;
 
         registration.setStatus(RegistrationStatus.CANCELLED);
         registration.setCancelledAt(now);
@@ -96,10 +108,21 @@ public class RegistrationService {
         registrationRepository.save(registration);
 
         if (wasConfirmedPaid) {
-            paymentService.refundForRegistration(registration.getId());
+            Payment payment = paymentRepository
+                    .findByRegistrationIdAndStatus(registration.getId(), PaymentStatus.SUCCEEDED).orElse(null);
+
+            if (payment != null && payment.getStatus() != PaymentStatus.REFUNDED) {
+                paymentGateway.refundPayment(payment.getProviderPaymentId(),
+                        payment.getAmount(),
+                        "User cancelled registration",
+                        "");
+                payment.setStatus(PaymentStatus.REFUNDED);
+                paymentRepository.save(payment);
+            }
         }
 
-        Waitlist waitlist = waitlistRepository.findFirstByEventIdAndStatusOrderByCreatedAtAsc(event.getId(), WaitlistStatus.WAITING).orElse(null);
+        Waitlist waitlist = waitlistRepository
+                .findFirstByEventIdAndStatusOrderByCreatedAtAsc(event.getId(), WaitlistStatus.WAITING).orElse(null);
 
         if (waitlist == null) {
             int updated = eventRepository.decrementRegisteredCount(event.getId());
@@ -133,11 +156,12 @@ public class RegistrationService {
         registrationRepository.save(promotedRegistration);
 
         // If current user is once promoted, make sure to current user not to be in the waitlist again.
-        waitlistRepository.findByEventIdAndUserId(eventId, currentUser.getId()).ifPresent(reg -> {
-            reg.setStatus(WaitlistStatus.CANCELLED);
-            reg.setCancelledAt(now);
-            reg.setPromotedAt(null);
-            waitlistRepository.save(reg);
+        waitlistRepository.findByEventIdAndUserId(eventId, currentUser.getId()).ifPresent(w -> {
+            System.out.println("Hello world");
+            w.setStatus(WaitlistStatus.CANCELLED);
+            w.setCancelledAt(now);
+            w.setPromotedAt(null);
+            waitlistRepository.save(w);
         });
 
         return registrationMapper.toResponse(registration);
@@ -151,7 +175,7 @@ public class RegistrationService {
         return PageResponse.from(registrationsPage);
     }
 
-    private void saveRegistration(Event event, Registration registration) {
+    private Registration saveRegistration(Event event, Registration registration) {
         Instant now = Instant.now();
         if (Registration.isPaidEvent(event.getTicketPrice())) {
             registration.setStatus(RegistrationStatus.PENDING_PAYMENT);
@@ -169,6 +193,6 @@ public class RegistrationService {
         // 3. Reserve event capacity
         event.reserveSeat();
         // 4. Save the registration
-        registrationRepository.save(registration);
+        return registrationRepository.save(registration);
     }
 }

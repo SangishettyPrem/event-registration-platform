@@ -2,6 +2,8 @@ package com.project.Event.Registration.Platform.dto.responseDto;
 
 import com.project.Event.Registration.Platform.model.EventCategory;
 import com.project.Event.Registration.Platform.model.EventStatus;
+import com.project.Event.Registration.Platform.model.RegistrationStatus;
+import com.project.Event.Registration.Platform.model.WaitlistStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -13,6 +15,8 @@ public record EventResponse(
         EventCategory category,
         String venue,
         OrganizerSummary organizer,
+        MyRegistrationSummary myRegistration,
+        MyWaitlistSummary myWaitlist,
         Instant startAt,
         Instant endAt,
         Instant registrationStartAt,
@@ -31,5 +35,19 @@ public record EventResponse(
         Long version
 ) {
     public record OrganizerSummary(Long id, String name) {
+    }
+
+    public record MyRegistrationSummary(Long registrationId,
+                                        RegistrationStatus status,
+                                        Instant registeredAt,
+                                        Instant expiresAt,
+                                        Instant cancelledAt) {
+    }
+
+    public record MyWaitlistSummary(Long waitlistId,
+                                    WaitlistStatus status,
+                                    Instant promotedAt,
+                                    Instant cancelledAt
+    ) {
     }
 }

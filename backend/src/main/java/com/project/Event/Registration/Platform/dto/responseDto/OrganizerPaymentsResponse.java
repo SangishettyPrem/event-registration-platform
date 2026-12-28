@@ -6,15 +6,14 @@ import com.project.Event.Registration.Platform.model.PaymentStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-public record PaymentInitiateResponse(
-        Long paymentId,
-        Long registrationId,
+public record OrganizerPaymentsResponse(
         String providerOrderId,
-        String checkoutUrl,
-        BigDecimal amount,
+        String attendeeName,
+        String attendeeEmail,
         String currency,
+        BigDecimal amount,
         PaymentProvider provider,
         PaymentStatus status,
-        Instant expiresAt
+        Instant paidAt
 ) {
 }

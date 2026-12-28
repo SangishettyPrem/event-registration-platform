@@ -4,7 +4,7 @@ import com.project.Event.Registration.Platform.dto.requestDto.OrganizerApplicati
 import com.project.Event.Registration.Platform.dto.responseDto.OrganizerApplicationResponse;
 import com.project.Event.Registration.Platform.dto.responseDto.PageResponse;
 import com.project.Event.Registration.Platform.exception.ExceptionUtils;
-import com.project.Event.Registration.Platform.mapper.OrganizerApplicationMapper;
+import com.project.Event.Registration.Platform.mapper.OrganizerMapper;
 import com.project.Event.Registration.Platform.model.OrganizerApplication;
 import com.project.Event.Registration.Platform.model.OrganizerApplicationStatus;
 import com.project.Event.Registration.Platform.model.User;
@@ -25,7 +25,7 @@ import java.time.Instant;
 public class OrganizerApplicationService {
     private final OrganizerApplicationRepository organizerApplicationRepository;
     private final UserRepository userRepository;
-    private final OrganizerApplicationMapper organizerApplicationMapper;
+    private final OrganizerMapper organizerApplicationMapper;
     private final RefreshTokenService refreshTokenService;
     private final SecurityUtils securityUtils;
 

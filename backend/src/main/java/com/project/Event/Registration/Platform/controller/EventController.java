@@ -6,9 +6,7 @@ import com.project.Event.Registration.Platform.dto.requestDto.UpdateEventRequest
 import com.project.Event.Registration.Platform.dto.responseDto.EventResponse;
 import com.project.Event.Registration.Platform.dto.responseDto.PageResponse;
 import com.project.Event.Registration.Platform.dto.responseDto.RegistrationResponse;
-import com.project.Event.Registration.Platform.dto.responseDto.WaitlistResponse;
 import com.project.Event.Registration.Platform.service.EventService;
-import com.project.Event.Registration.Platform.service.WaitlistService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -24,7 +22,6 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/events")
 public class EventController {
     private final EventService eventService;
-    private final WaitlistService waitlistService;
 
     @GetMapping
     public ResponseEntity<PageResponse<EventResponse>> getAllEvents(@PageableDefault(size = 10, page = 0, direction = Sort.Direction.DESC, sort = "createdAt") Pageable pageable) {
@@ -43,7 +40,7 @@ public class EventController {
     }
 
     @PatchMapping("/{eventId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZER')")
+    @PreAuthorize("hasRole('ORGANIZER')")
     public ResponseEntity<EventResponse> updateEvent(@PathVariable Long eventId, @Valid @RequestBody UpdateEventRequest request) {
         return ResponseEntity.ok().body(eventService.updateEvent(eventId, request));
     }
@@ -53,12 +50,6 @@ public class EventController {
     public ResponseEntity<EventResponse> cancelEvent(@PathVariable Long eventId, @Valid @RequestBody CancelEventRequest request) {
         String cancellationReason = request.reason();
         return ResponseEntity.ok().body(eventService.cancelEvent(eventId, cancellationReason));
-    }
-
-    @PatchMapping("/{eventId}/publish")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZER')")
-    public ResponseEntity<EventResponse> publishEvent(@PathVariable Long eventId) {
-        return ResponseEntity.ok().body(eventService.publishEvent(eventId));
     }
 
     @DeleteMapping("/{eventId}")
@@ -72,17 +63,5 @@ public class EventController {
     @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZER')")
     public ResponseEntity<PageResponse<RegistrationResponse>> getEventRegistrations(@PathVariable Long eventId, @PageableDefault(size = 10, page = 0, direction = Sort.Direction.DESC, sort = "registeredAt") Pageable pageable) {
         return ResponseEntity.ok().body(eventService.getEventRegistrations(eventId, pageable));
-    }
-
-    @PostMapping("/{eventId}/waitlist")
-    @PreAuthorize("hasRole('ATTENDEE')")
-    public ResponseEntity<WaitlistResponse> joinWaitlist(@PathVariable Long eventId) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(waitlistService.joinWaitlist(eventId));
-    }
-
-    @DeleteMapping("/{eventId}/waitlist")
-    @PreAuthorize("hasRole('ATTENDEE')")
-    public ResponseEntity<WaitlistResponse> leaveWaitlist(@PathVariable Long eventId) {
-        return ResponseEntity.ok().body(waitlistService.leaveWaitlist(eventId));
     }
 }

@@ -2,9 +2,7 @@ package com.project.Event.Registration.Platform.mapper;
 
 import com.project.Event.Registration.Platform.dto.requestDto.CreateEventRequest;
 import com.project.Event.Registration.Platform.dto.responseDto.EventResponse;
-import com.project.Event.Registration.Platform.model.Event;
-import com.project.Event.Registration.Platform.model.EventStatus;
-import com.project.Event.Registration.Platform.model.User;
+import com.project.Event.Registration.Platform.model.*;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -31,10 +29,38 @@ public class EventMapper {
     }
 
     public EventResponse toResponse(Event event) {
+        return toResponse(event, null, null);
+    }
+
+    public EventResponse toResponse(Event event, Registration registration, Waitlist waitlist) {
         Instant now = Instant.now();
         boolean isRegistrationOpen = event.getStatus() == EventStatus.PUBLISHED &&
                 !now.isBefore(event.getRegistrationStartAt())
                 && !now.isAfter(event.getRegistrationEndAt());
+
+        EventResponse.OrganizerSummary organizerSummary = new EventResponse.OrganizerSummary(
+                event.getOrganizer().getId(),
+                event.getOrganizer().getName()
+        );
+
+        EventResponse.MyRegistrationSummary myRegistrationSummary = registration == null ?
+                null :
+                new EventResponse.MyRegistrationSummary(
+                        registration.getId(),
+                        registration.getStatus(),
+                        registration.getRegisteredAt(),
+                        registration.getExpiresAt(),
+                        registration.getCancelledAt()
+                );
+
+        EventResponse.MyWaitlistSummary myWaitlistSummary = waitlist == null ?
+                null :
+                new EventResponse.MyWaitlistSummary(
+                        waitlist.getId(),
+                        waitlist.getStatus(),
+                        waitlist.getPromotedAt(),
+                        waitlist.getCancelledAt()
+                );
 
         return new EventResponse(
                 event.getId(),
@@ -42,10 +68,9 @@ public class EventMapper {
                 event.getDescription(),
                 event.getCategory(),
                 event.getVenue(),
-                new EventResponse.OrganizerSummary(
-                        event.getOrganizer().getId(),
-                        event.getOrganizer().getName()
-                ),
+                organizerSummary,
+                myRegistrationSummary,
+                myWaitlistSummary,
                 event.getStartAt(),
                 event.getEndAt(),
                 event.getRegistrationStartAt(),
