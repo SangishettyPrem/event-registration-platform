@@ -23,7 +23,12 @@ export default function LoginPage() {
         setStatus(undefined);
         await login(values).unwrap();
         resetForm();
-        router.push("/events");
+        const params = new URLSearchParams(window.location.search);
+        const redirectTo = params.get("redirect") || "/events";
+        const isSafeRedirect =
+          redirectTo.startsWith("/") && !redirectTo.startsWith("//");
+
+        router.replace(isSafeRedirect ? redirectTo : "/events");
       } catch (error) {
         setStatus("Login failed. Please check your credentials.");
       }

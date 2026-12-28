@@ -108,6 +108,7 @@ export const authApi = baseApi.injectEndpoints({
           }
         } catch {}
       },
+      invalidatesTags: ["PublicEvents"],
     }),
 
     refreshSession: builder.mutation<AuthResponse, void>({
@@ -137,6 +138,7 @@ export const authApi = baseApi.injectEndpoints({
           dispatch(setInitialized(true));
         }
       },
+      invalidatesTags: ["PublicEvents"],
     }),
 
     logout: builder.mutation<void, void>({

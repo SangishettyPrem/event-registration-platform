@@ -1,5 +1,20 @@
 "use client";
 
+import React from "react";
+
+interface ConfirmModalProps {
+  open: boolean;
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  variant?: "danger" | "primary";
+  loading?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  children?: React.ReactNode;
+}
+
 export default function ConfirmModal({
   open,
   title,
@@ -10,7 +25,8 @@ export default function ConfirmModal({
   loading = false,
   onConfirm,
   onCancel,
-}) {
+  children,
+}: ConfirmModalProps) {
   if (!open) return null;
 
   const confirmClasses =
@@ -35,7 +51,7 @@ export default function ConfirmModal({
             type="button"
             disabled={loading}
             onClick={onCancel}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -43,7 +59,7 @@ export default function ConfirmModal({
             type="button"
             disabled={loading}
             onClick={onConfirm}
-            className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-xs transition focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:opacity-50 ${confirmClasses}`}
+            className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-xs transition focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:opacity-50 ${confirmClasses}`}
           >
             {loading && (
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />

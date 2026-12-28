@@ -1,24 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import CountdownTimer from "@/components/CountdownTimer";
+import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 import StatusBadge from "@/components/StatusBadge";
 import { useToast } from "@/lib/useToast";
 import { useGetEventByIdQuery } from "@/store/api/event.api";
-import { useInitiatePaymentMutation } from "@/store/api/payment.api";
 import {
   useJoinWaitlistMutation,
+  useLeaveWaitlistMutation,
   useRegisterForEventMutation,
 } from "@/store/api/registration.api";
 import { useAppSelector } from "@/store/hooks";
 import { BackendError } from "@/store/types/api.types";
 import { EventCateogry, EventStatus } from "@/store/types/event.types";
-import {
-  RegistrationResponse,
-  WaitlistResponse,
-} from "@/store/types/registration.types";
+import { WaitlistResponse } from "@/store/types/registration.types";
+import { getRegisteredCount } from "@/lib/registeredCount";
 
 const DESCRIPTION_PREVIEW_LENGTH = 300;
 const DESCRIPTION_PREVIEW_LINES = 5;
@@ -83,19 +82,19 @@ function formatPrice(amount: number, currency = "INR"): string {
 
 export default function EventDetailClient() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const eventId = params?.id ? String(params.id) : "";
   const { showSuccess, showError } = useToast();
 
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
-  const [registration, setRegistration] = useState<RegistrationResponse | null>(
+  const [waitlistResult, setWaitlistResult] = useState<WaitlistResponse | null>(
     null,
   );
-  const [waitlistResult, setWaitlistResult] =
-    useState<WaitlistResponse | null>(null);
+  const [holdExpired, setHoldExpired] = useState(false);
   const [actionError, setActionError] = useState("");
 
-  const { user, accessToken } = useAppSelector((state) => state.auth);
+  const { user, accessToken, isInitialized } = useAppSelector(
+    (state) => state.auth,
+  );
   const {
     data: event,
     isLoading,
@@ -103,24 +102,22 @@ export default function EventDetailClient() {
     error,
     refetch,
   } = useGetEventByIdQuery(eventId, {
-    skip: !eventId,
+    skip: !eventId || !isInitialized,
   });
 
   const [registerForEvent, { isLoading: isRegistering }] =
     useRegisterForEventMutation();
   const [joinWaitlist, { isLoading: isJoiningWaitlist }] =
     useJoinWaitlistMutation();
-  const [initiatePayment, { isLoading: isInitiatingPayment }] =
-    useInitiatePaymentMutation();
+  const [leaveWaitlist, { isLoading: isLeavingWaitlist }] =
+    useLeaveWaitlistMutation();
 
-  const isActionBusy =
-    isRegistering || isJoiningWaitlist || isInitiatingPayment;
+  const isActionBusy = isRegistering || isJoiningWaitlist || isLeavingWaitlist;
 
   const handleRegister = async () => {
     setActionError("");
     try {
       const reg = await registerForEvent(eventId).unwrap();
-      setRegistration(reg);
       if (reg?.status === "CONFIRMED") {
         showSuccess({ message: "Your seat is confirmed!" });
       } else {
@@ -155,39 +152,25 @@ export default function EventDetailClient() {
     }
   };
 
-  const handleProceedToPayment = async () => {
-    if (!registration?.id) return;
+  const handleLeaveWaitlist = async () => {
     setActionError("");
     try {
-      const payment = await initiatePayment(registration.id).unwrap();
-      const orderId = payment?.providerOrderId;
-      if (!orderId) {
-        throw new Error("Payment order ID missing from server response.");
-      }
-      if (typeof window !== "undefined") {
-        window.sessionStorage.setItem(
-          `mock_checkout_${orderId}`,
-          JSON.stringify({
-            providerOrderId: orderId,
-            amount: payment.amount ?? event?.ticketPrice,
-            currency: payment.currency ?? event?.currency ?? "INR",
-            expiresAt: registration.expiresAt ?? payment.expiresAt ?? null,
-            eventTitle: event?.title,
-            registrationId: registration.id,
-          }),
-        );
-      }
-      router.push(`/mock-checkout/${encodeURIComponent(orderId)}`);
-    } catch (err: unknown) {
+      const res = await leaveWaitlist(eventId).unwrap();
+      setWaitlistResult(null);
+      showSuccess({
+        message: "You have been removed from the waitlist.",
+      });
+    } catch (error: unknown) {
       const msg =
-        (err as { data?: BackendError })?.data?.message ||
-        (err instanceof Error ? err.message : "Failed to initiate payment.");
+        (error as { data?: BackendError })?.data?.message ||
+        "Unable to leave the waitlist.";
       setActionError(msg);
       showError({ message: msg });
     }
-  };
+    console.log("Leave waitlist clicked");
+  }
 
-  if (isLoading) {
+  if (isLoading || !isInitialized) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <div className="h-5 w-32 animate-pulse rounded bg-slate-200" />
@@ -224,17 +207,22 @@ export default function EventDetailClient() {
     );
   }
 
-  const registered = Number(event.registeredCount ?? 0);
-  const capacity = Number(event.maxCapacity ?? 0);
-  const isFull = capacity > 0 && registered >= capacity;
-  const remainingSeats = Math.max(0, capacity - registered);
-  const capacityPct =
-    capacity > 0 ? Math.min(100, Math.round((registered / capacity) * 100)) : 0;
+  const { registered, capacity, isFull, remainingSeats, capacityPct } =
+    getRegisteredCount(event);
 
   const isAuthenticated = Boolean(accessToken && user);
   const isOwner = Boolean(user && event.organizer?.id === user.id);
   const { preview: descriptionPreview, isTruncated: isLongDescription } =
     getDescriptionPreview(event.description || "");
+  const myRegistration = event.myRegistration ?? null;
+  const myWaitlist = event.myWaitlist ?? null;
+  const isWaitingOnWaitlist =
+    myWaitlist?.status === "WAITING" || Boolean(waitlistResult);
+  const hasActiveRegistration = Boolean(
+    myRegistration &&
+    myRegistration.status !== "CANCELLED" &&
+    myRegistration.status !== "EXPIRED",
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -261,10 +249,9 @@ export default function EventDetailClient() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
-                  STATUS_BADGE_MAP[event.status] ||
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS_BADGE_MAP[event.status] ||
                   "bg-slate-100 text-slate-700 ring-slate-200"
-                }`}
+                  }`}
               >
                 {event.status}
               </span>
@@ -272,11 +259,10 @@ export default function EventDetailClient() {
                 {formatCategoryLabel(event.category)}
               </span>
               <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
-                  event.registrationOpen
-                    ? "bg-sky-50 text-sky-700 ring-sky-200"
-                    : "bg-slate-100 text-slate-600 ring-slate-200"
-                }`}
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${event.registrationOpen
+                  ? "bg-sky-50 text-sky-700 ring-sky-200"
+                  : "bg-slate-100 text-slate-600 ring-slate-200"
+                  }`}
               >
                 {event.registrationOpen
                   ? "Registration Open"
@@ -414,9 +400,8 @@ export default function EventDetailClient() {
                 </div>
                 <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
                   <div
-                    className={`h-full rounded-full transition-all ${
-                      isFull ? "bg-rose-500" : "bg-indigo-600"
-                    }`}
+                    className={`h-full rounded-full transition-all ${isFull ? "bg-rose-500" : "bg-indigo-600"
+                      }`}
                     style={{ width: `${capacityPct}%` }}
                   />
                 </div>
@@ -445,9 +430,21 @@ export default function EventDetailClient() {
                 </Link>
               ) : isOwner ? (
                 <>
+                  {(event.status === "DRAFT" ||
+                    event.status === "PUBLISHED") && (
+                      <Link
+                        href={`/organizer/events/${event.id}/edit`}
+                        className="inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+                      >
+                        Edit Event
+                      </Link>
+                    )}
                   <Link
                     href="/organizer/events"
-                    className="inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+                    className={`inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition ${event.status === "DRAFT" || event.status === "PUBLISHED"
+                      ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      : "bg-indigo-600 text-white shadow-xs hover:bg-indigo-700"
+                      }`}
                   >
                     Manage My Events
                   </Link>
@@ -475,63 +472,205 @@ export default function EventDetailClient() {
                     </div>
                   )}
 
-                  {registration ? (
+                  {hasActiveRegistration && myRegistration ? (
                     <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-slate-500">
                           Status
                         </span>
-                        <StatusBadge status={registration.status} />
+                        <StatusBadge status={myRegistration.status} />
                       </div>
 
-                      {registration.status === "CONFIRMED" ? (
+                      {myRegistration.status === "CONFIRMED" ? (
                         <>
                           <p className="text-xs leading-5 text-emerald-700">
                             Registration confirmed! Your seat is secured.
                           </p>
                           <Link
                             href="/my-registrations"
-                            className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                            className="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                          >
+                            View My Registrations
+                          </Link>
+                        </>
+                      ) : myRegistration.status === "PENDING_PAYMENT" ? (
+                        <>
+                          <p className="text-xs leading-5 text-amber-800">
+                            {holdExpired
+                              ? "Your payment hold has expired. Refresh to check the latest seat availability."
+                              : "Your seat is held while payment is pending."}
+                          </p>
+                          {myRegistration.expiresAt && (
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-slate-500">Expires in</span>
+                              <CountdownTimer
+                                expiresAt={myRegistration.expiresAt}
+                                onExpire={() => setHoldExpired(true)}
+                              />
+                            </div>
+                          )}
+                          {holdExpired ? (
+                            <button
+                              type="button"
+                              disabled={isFetching}
+                              onClick={() => {
+                                setHoldExpired(false);
+                                refetch();
+                              }}
+                              className="inline-flex w-full cursor-pointer items-center justify-center rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700 disabled:opacity-60"
+                            >
+                              {isFetching ? "Refreshing..." : "Refresh Status"}
+                            </button>
+                          ) : (
+                            <RazorpayCheckoutButton
+                              registrationId={myRegistration.registrationId}
+                              eventTitle={event.title}
+                              userName={user?.name}
+                              userEmail={user?.email}
+                            />
+                          )}
+                          <Link
+                            href="/my-registrations"
+                            className="inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            View My Registrations
+                          </Link>
+                        </>
+                      ) : myRegistration.status === "WAITLISTED" ? (
+                        <>
+                          <p className="text-xs leading-5 text-sky-800">
+                            You are on the waitlist for this event. If a seat
+                            opens up, you&apos;ll be promoted with a payment
+                            window.
+                          </p>
+                          <Link
+                            href="/my-registrations"
+                            className="inline-flex w-full items-center justify-center rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-sky-700"
                           >
                             View My Registrations
                           </Link>
                         </>
                       ) : (
                         <>
-                          <p className="text-xs leading-5 text-amber-800">
-                            Your seat is held while payment is pending.
+                          <p className="text-xs leading-5 text-slate-600">
+                            Current registration status:{" "}
+                            <span className="font-semibold">
+                              {myRegistration.status}
+                            </span>
+                            .
                           </p>
-                          {registration.expiresAt && (
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="text-slate-500">Expires in</span>
-                              <CountdownTimer
-                                expiresAt={registration.expiresAt}
-                              />
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isActionBusy}
-                            onClick={handleProceedToPayment}
-                            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                          <Link
+                            href="/my-registrations"
+                            className="inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
-                            {isInitiatingPayment && (
-                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                            )}
-                            {isInitiatingPayment
-                              ? "Preparing Checkout..."
-                              : "Proceed to Payment"}
-                          </button>
+                            View My Registrations
+                          </Link>
                         </>
                       )}
                     </div>
-                  ) : waitlistResult ? (
-                    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs leading-5 text-sky-900">
-                      <p className="font-semibold">You are on the waitlist!</p>
-                      <p className="mt-1">
-                        If a seat opens up, you will be promoted with a payment
-                        window.
+                  ) : isWaitingOnWaitlist ? (
+                    <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs leading-5 text-sky-900">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sky-950">
+                          Waitlist Status
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">
+                          {myWaitlist?.status || "WAITING"}
+                        </span>
+                      </div>
+                      <p>
+                        You are on the waitlist for this event. If a seat opens
+                        up, you&apos;ll be promoted with a payment window.
                       </p>
+                      {myWaitlist?.waitlistId != null && (
+                        <p className="font-mono text-[11px] text-sky-700">
+                          Waitlist ID: #{myWaitlist.waitlistId}
+                        </p>
+                      )}
+                      {myWaitlist?.expiresAt && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-sky-700">Expires in</span>
+                          <CountdownTimer expiresAt={myWaitlist.expiresAt} />
+                        </div>
+                      )}
+                      {event.registrationOpen && !isFull && (
+                        <button
+                          type="button"
+                          disabled={isFetching}
+                          onClick={() => refetch()}
+                          className="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 disabled:opacity-60"
+                        >
+                          {isFetching
+                            ? "Checking status..."
+                            : "Seat available — Refresh Status"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isActionBusy}
+                        onClick={handleLeaveWaitlist}
+                        className="inline-flex w-full items-center justify-center cursor-pointer rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
+                      >
+                        Leave Waitlist
+                      </button>
+                    </div>
+                  ) : myRegistration ? (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500">
+                          Previous Status
+                        </span>
+                        <StatusBadge status={myRegistration.status} />
+                      </div>
+                      <p className="text-xs leading-5 text-slate-600">
+                        {myRegistration.status === "CANCELLED"
+                          ? `You cancelled your previous registration${myRegistration.cancelledAt
+                            ? ` on ${formatDateTime(myRegistration.cancelledAt)}`
+                            : ""
+                          }.`
+                          : "Your previous payment hold expired before payment was completed."}
+                      </p>
+                      {event.registrationOpen ? (
+                        isFull ? (
+                          <button
+                            type="button"
+                            disabled={isActionBusy}
+                            onClick={handleJoinWaitlist}
+                            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700 disabled:opacity-60"
+                          >
+                            {isJoiningWaitlist && (
+                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                            )}
+                            {isJoiningWaitlist ? "Joining..." : "Join Waitlist"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isActionBusy}
+                            onClick={handleRegister}
+                            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                          >
+                            {isRegistering && (
+                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                            )}
+                            {isRegistering
+                              ? "Registering..."
+                              : Number(event.ticketPrice ?? 0) > 0
+                                ? "Register Again"
+                                : "Register Again (Free)"}
+                          </button>
+                        )
+                      ) : (
+                        <p className="text-xs text-slate-500">
+                          Registration is currently closed for this event.
+                        </p>
+                      )}
+                      <Link
+                        href="/my-registrations"
+                        className="inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        View My Registrations
+                      </Link>
                     </div>
                   ) : !event.registrationOpen ? (
                     <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-5 text-slate-600">

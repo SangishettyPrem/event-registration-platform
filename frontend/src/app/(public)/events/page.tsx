@@ -6,7 +6,13 @@ import PaginationBar from "@/components/PaginationBar";
 import { normalizePageResponse } from "@/lib/pagination";
 import { useGetPublicEventsQuery } from "@/store/api/event.api";
 import { useAppSelector } from "@/store/hooks";
-import { EVENT_CATEGORIES } from "@/store/types/event.types";
+import {
+  EVENT_CATEGORIES,
+  EventCateogry,
+  PublicEventsQueryParams,
+} from "@/store/types/event.types";
+import { getRegisteredCount } from "@/lib/registeredCount";
+import { BackendError } from "@/store/types/api.types";
 
 const DEFAULT_EVENTS_PAGE_SIZE = 9;
 
@@ -18,12 +24,12 @@ const STATUS_BADGE_MAP = {
   CANCELLED: "bg-rose-50 text-rose-700 ring-rose-200",
 };
 
-function formatCategoryLabel(category) {
+function formatCategoryLabel(category: EventCateogry) {
   if (!category) return "—";
   return category.charAt(0) + category.slice(1).toLowerCase();
 }
 
-function formatDateTime(iso) {
+function formatDateTime(iso: string | null) {
   if (!iso) return "TBA";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return String(iso);
@@ -33,7 +39,7 @@ function formatDateTime(iso) {
   }).format(date);
 }
 
-function formatPrice(amount, currency = "INR") {
+function formatPrice(amount: number, currency = "INR") {
   const numeric = Number(amount ?? 0);
   if (!Number.isFinite(numeric) || numeric <= 0) return "Free";
   if (currency === "INR") return `₹${numeric.toLocaleString("en-IN")}`;
@@ -44,9 +50,10 @@ export default function EventsPage() {
   const { user } = useAppSelector((state) => state.auth);
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(DEFAULT_EVENTS_PAGE_SIZE);
-  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedCategory, setSelectedCategory] =
+    useState<EventCateogry | null>(null);
 
-  const queryArgs = {
+  const queryArgs: PublicEventsQueryParams = {
     page,
     size,
     ...(selectedCategory ? { category: selectedCategory } : {}),
@@ -59,8 +66,12 @@ export default function EventsPage() {
   const events = pageData.content;
 
   const isOrganizer = user?.role === "ORGANIZER";
-  const errorMessage =
-    error?.data?.message || "Failed to load events. Please try again.";
+  let errorMessage = null;
+  if (error) {
+    errorMessage =
+      (error as { data?: BackendError } | undefined)?.data?.message ||
+      "This event could not be found or failed to load.";
+  }
 
   return (
     <div className="space-y-6">
@@ -106,14 +117,17 @@ export default function EventsPage() {
           </label>
           <select
             id="category-filter"
-            value={selectedCategory}
+            value={selectedCategory ?? ""}
             onChange={(e) => {
-              setSelectedCategory(e.target.value);
+              const value = e.target.value;
+              setSelectedCategory(
+                value === "" ? null : (value as EventCateogry),
+              );
               setPage(0);
             }}
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 focus:outline-none"
           >
-            <option value="">All Categories</option>
+            <option value={""}>All Categories</option>
             {EVENT_CATEGORIES.map((category) => (
               <option key={category} value={category}>
                 {formatCategoryLabel(category)}
@@ -126,7 +140,7 @@ export default function EventsPage() {
           <button
             type="button"
             onClick={() => {
-              setSelectedCategory("");
+              setSelectedCategory(null);
               setPage(0);
             }}
             className="cursor-pointer text-xs font-semibold text-indigo-600 hover:text-indigo-700"
@@ -184,7 +198,7 @@ export default function EventsPage() {
             <button
               type="button"
               onClick={() => {
-                setSelectedCategory("");
+                setSelectedCategory(null);
                 setPage(0);
               }}
               className="mt-4 cursor-pointer rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
@@ -197,13 +211,12 @@ export default function EventsPage() {
         <div className="space-y-6">
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {events.map((event) => {
-              const registered = Number(event.registeredCount ?? 0);
-              const capacity = Number(event.maxCapacity ?? 0);
-              const isFull = capacity > 0 && registered >= capacity;
-              const pct =
-                capacity > 0
-                  ? Math.min(100, Math.round((registered / capacity) * 100))
-                  : 0;
+              const {
+                registered,
+                capacity,
+                isFull,
+                capacityPct: pct,
+              } = getRegisteredCount(event);
 
               return (
                 <article

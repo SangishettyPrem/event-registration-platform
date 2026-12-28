@@ -17,13 +17,13 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
     href: "/my-registrations",
     label: "My Registrations",
     requireAuth: true,
-    allowedRoles: ["ATTENDEE", "ORGANIZER"],
+    allowedRoles: ["ATTENDEE"],
   },
   {
     href: "/my-payments",
     label: "My Payments",
     requireAuth: true,
-    allowedRoles: ["ATTENDEE", "ORGANIZER"],
+    allowedRoles: ["ATTENDEE"],
   },
   {
     href: "/organizer/events",

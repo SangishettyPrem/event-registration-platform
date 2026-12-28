@@ -124,11 +124,10 @@ export default function OrganizerEventsPage() {
                 setActiveTab(tab.value);
                 setPage(0);
               }}
-              className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
-                isSelected
-                  ? "bg-indigo-600 text-white shadow-2xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              }`}
+              className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${isSelected
+                ? "bg-indigo-600 text-white shadow-2xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
             >
               {tab.label}
             </button>
@@ -197,16 +196,16 @@ export default function OrganizerEventsPage() {
                     const pct =
                       capacity > 0
                         ? Math.min(
-                            100,
-                            Math.round((registered / capacity) * 100),
-                          )
+                          100,
+                          Math.round((registered / capacity) * 100),
+                        )
                         : 0;
 
                     return (
                       <tr key={event.id} className="hover:bg-slate-50/60">
                         <td className="px-5 py-4">
                           <Link
-                            href={`/events/${event.id}`}
+                            href={`/organizer/events/${event.id}`}
                             className="font-semibold text-slate-900 hover:text-indigo-600"
                           >
                             {event.title}
@@ -244,9 +243,8 @@ export default function OrganizerEventsPage() {
                             </div>
                             <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                               <div
-                                className={`h-full rounded-full ${
-                                  isFull ? "bg-rose-500" : "bg-indigo-600"
-                                }`}
+                                className={`h-full rounded-full ${isFull ? "bg-rose-500" : "bg-indigo-600"
+                                  }`}
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -260,10 +258,9 @@ export default function OrganizerEventsPage() {
                         <td className="whitespace-nowrap px-5 py-4">
                           <div className="flex flex-col items-start gap-1">
                             <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
-                                STATUS_BADGE_MAP[event.status] ||
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS_BADGE_MAP[event.status] ||
                                 "bg-slate-100 text-slate-700 ring-slate-200"
-                              }`}
+                                }`}
                             >
                               {event.status}
                             </span>
@@ -276,12 +273,31 @@ export default function OrganizerEventsPage() {
                         </td>
 
                         <td className="whitespace-nowrap px-5 py-4 text-right">
-                          <Link
-                            href={`/events/${event.id}`}
-                            className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                          >
-                            View Event
-                          </Link>
+                          <div className="inline-flex items-center justify-end gap-2 w-full">
+                            {(event.status === "DRAFT" ||
+                              event.status === "PUBLISHED") && (
+                                <Link
+                                  href={`/organizer/events/${event.id}/edit`}
+                                  className="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 w-full text-center"
+                                >
+                                  Edit
+                                </Link>
+                              )}
+                            <Link
+                              href={`/events/${event.id}`}
+                              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 w-full"
+                            >
+                              View Event
+                            </Link>
+                          </div>
+                          <div className="mt-2">
+                            <Link
+                              href={`/organizer/events/${event.id}`}
+                              className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                            >
+                              Manage Event
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );

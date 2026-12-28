@@ -90,7 +90,7 @@ export default function Navbar() {
       // authApi.logoutUser clears Redux state in its finally block
     } finally {
       clearSessionCookie();
-      router.push("/login");
+      router.push("/");
     }
   };
 

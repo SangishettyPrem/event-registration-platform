@@ -3,8 +3,13 @@ import { PageResponse } from "../types/api.types";
 import {
   CreateEventRequest,
   EventResponse,
+  OrganizerEventPayments,
+  OrganizerEventRegistrations,
   OrganizerEventsQueryParams,
+  OrganizerEventSubListParams,
+  OrganizerEventWaitlists,
   PublicEventsQueryParams,
+  UpdateEventRequest,
 } from "../types/event.types";
 import { baseApi } from "./base.api";
 
@@ -17,6 +22,22 @@ export const eventApi = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: ["OrganizerEvents", "PublicEvents"],
+    }),
+
+    updateEvent: builder.mutation<EventResponse, UpdateEventRequest>({
+      query: ({ id, version, data }) => ({
+        url: `/api/events/${id}`,
+        method: "PATCH",
+        body: {
+          ...data,
+          version,
+        },
+      }),
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "PublicEvents", id: String(id) },
+        "PublicEvents",
+        "OrganizerEvents",
+      ],
     }),
 
     getPublicEvents: builder.query<
@@ -67,12 +88,58 @@ export const eventApi = baseApi.injectEndpoints({
       }),
       providesTags: ["OrganizerEvents"],
     }),
+
+    getOrganizerEventRegistrations: builder.query<
+      PageResponse<OrganizerEventRegistrations>,
+      OrganizerEventSubListParams
+    >({
+      query: ({ eventId, page, size, status }) => ({
+        url: `/api/organizer/events/${eventId}/registrations`,
+        method: "GET",
+        params: buildPaginationParams({ page, size, status }),
+      }),
+      providesTags: (_result, _error, { eventId }) => [
+        { type: "OrganizerEvents", id: `reg-${eventId}` },
+      ],
+    }),
+
+    getOrganizerEventWaitlist: builder.query<
+      PageResponse<OrganizerEventWaitlists>,
+      OrganizerEventSubListParams
+    >({
+      query: ({ eventId, page, size, status }) => ({
+        url: `/api/organizer/events/${eventId}/waitlist`,
+        method: "GET",
+        params: buildPaginationParams({ page, size, status }),
+      }),
+      providesTags: (_result, _error, { eventId }) => [
+        { type: "OrganizerEvents", id: `waitlist-${eventId}` },
+      ],
+    }),
+
+    getOrganizerEventPayments: builder.query<
+      PageResponse<OrganizerEventPayments>,
+      OrganizerEventSubListParams
+    >({
+      query: ({ eventId, page, size, status }) => ({
+        url: `/api/organizer/events/${eventId}/payments`,
+        method: "GET",
+        params: buildPaginationParams({ page, size, status }),
+      }),
+      providesTags: (_result, _error, { eventId }) => [
+        { type: "OrganizerEvents", id: `payments-${eventId}` },
+      ],
+    }),
   }),
 });
 
 export const {
   useCreateEventMutation,
+  useUpdateEventMutation,
   useGetPublicEventsQuery,
   useGetEventByIdQuery,
   useGetOrganizerEventsQuery,
+  useGetOrganizerEventRegistrationsQuery,
+  useGetOrganizerEventWaitlistQuery,
+  useGetOrganizerEventPaymentsQuery,
 } = eventApi;
